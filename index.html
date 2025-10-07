@@ -1,0 +1,701 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>Deadlock Destroyer: OS Resource Management Game</title>
+    <script src="https://cdn.tailwindcss.com"></script>
+    <link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;600;800&family=Nova+Mono&display=swap" rel="stylesheet">
+    <style>
+        /* Custom CSS for the Terminal/OS Look */
+        body {
+            font-family: 'Inter', sans-serif;
+            background-color: #0d1117; /* Dark background */
+            color: #d1d5db; /* Light gray text */
+            min-height: 100vh;
+            display: flex;
+            align-items: center;
+            justify-content: center;
+        }
+
+        .os-console {
+            background-color: #161b22; /* Slightly lighter console background */
+            box-shadow: 0 0 20px rgba(46, 170, 220, 0.4); /* Neon blue glow */
+            border: 2px solid #2e8b57; /* Sea green border */
+            max-width: 1200px;
+            width: 95%;
+            margin: 20px auto;
+            border-radius: 12px;
+            padding: 20px;
+            font-family: 'Nova Mono', monospace;
+        }
+
+        .resource-chip, .process-card, .btn {
+            border-radius: 6px;
+            transition: all 0.2s;
+        }
+
+        .btn {
+            padding: 8px 16px;
+            font-weight: 600;
+            cursor: pointer;
+            box-shadow: 0 4px #0f3d2a;
+            transform: translateY(0);
+        }
+
+        .btn:active {
+            transform: translateY(2px);
+            box-shadow: 0 2px #0f3d2a;
+        }
+
+        .neon-text {
+            color: #38a169; /* Green neon */
+            text-shadow: 0 0 5px #38a169, 0 0 10px #38a169;
+        }
+        
+        .warn-text {
+            color: #f6ad55; /* Orange warn */
+            text-shadow: 0 0 3px #f6ad55;
+        }
+
+        .error-text {
+            color: #e53e3e; /* Red error */
+            text-shadow: 0 0 5px #e53e3e;
+        }
+
+        .ring-4 {
+            box-shadow: 0 0 0 4px rgba(255, 255, 255, 0.5); /* Highlight active mode */
+        }
+    </style>
+</head>
+<body>
+
+<div class="os-console" id="game-container">
+    <h1 class="text-3xl font-bold text-center mb-6 neon-text">
+        Deadlock Destroyer: OS Scheduler v2.2
+    </h1>
+
+    <!-- Mode Selector / Status Panel -->
+    <div id="status-panel" class="mb-6 p-4 rounded-lg border-2 border-green-700 bg-gray-800">
+        <div class="flex flex-col md:flex-row justify-between items-center mb-4">
+            <div id="game-status" class="text-xl font-bold neon-text">STATUS: Initializing...</div>
+            <div id="turn-counter" class="text-lg warn-text mt-2 md:mt-0">Turn: 0</div>
+        </div>
+        
+        <!-- NEW MODE SWITCHER -->
+        <div class="flex flex-col sm:flex-row justify-center space-y-2 sm:space-y-0 sm:space-x-4 mt-4 mb-2">
+            <button id="btn-prevention" onclick="switchMode('prevention')" class="btn px-4 py-2 text-sm font-mono border-2 border-yellow-600 bg-yellow-800/50 text-yellow-300 hover:bg-yellow-700">
+                Prevention Mode (Hold/Wait Break)
+            </button>
+            <button id="btn-avoidance" onclick="switchMode('avoidance')" class="btn px-4 py-2 text-sm font-mono border-2 border-blue-600 bg-blue-800/50 text-blue-300 hover:bg-blue-700">
+                Avoidance Mode (Banker's Check)
+            </button>
+        </div>
+        
+        <div id="mode-info" class="text-sm font-mono text-gray-400 mt-2 text-center">
+            RULE: Prevention Mode is active. Click a button above to switch modes.
+        </div>
+    </div>
+
+    <!-- Main Game Area -->
+    <div class="grid grid-cols-1 lg:grid-cols-3 gap-6">
+
+        <!-- Resource Pool -->
+        <div class="lg:col-span-1 p-4 rounded-lg border border-gray-700 bg-gray-900">
+            <h2 class="text-xl font-semibold mb-3 neon-text">Resource Pool (R1, R2, R3)</h2>
+            <div id="resource-display" class="space-y-3">
+                <!-- Resources will be injected here -->
+            </div>
+            <div id="allocation-controls" class="mt-4">
+                <h3 class="font-bold text-lg mb-2 text-blue-300">Next Action:</h3>
+                <select id="process-selector" class="w-full p-2 bg-gray-700 border border-gray-600 rounded mb-2 text-white font-mono">
+                    <option value="">Select Process (P#)</option>
+                </select>
+                <button id="step-button" class="btn w-full bg-green-600 hover:bg-green-500 text-white font-mono" disabled>
+                    PROCESS NEXT STEP
+                </button>
+            </div>
+        </div>
+
+        <!-- Processes and Logic -->
+        <div class="lg:col-span-2 p-4 rounded-lg border border-gray-700 bg-gray-900">
+            <h2 class="text-xl font-semibold mb-3 neon-text">Processes (P1-P4)</h2>
+            <div id="process-list" class="grid grid-cols-1 sm:grid-cols-2 gap-4">
+                <!-- Processes will be injected here -->
+            </div>
+        </div>
+    </div>
+
+    <!-- Modal for Deadlock/Win/Mode Selection (Now only used for Game Over) -->
+    <div id="game-modal" class="fixed inset-0 bg-black bg-opacity-80 flex items-center justify-center z-50 hidden">
+        <div class="bg-gray-800 p-8 rounded-lg shadow-xl border-4 border-blue-500 max-w-lg w-full text-center">
+            <h3 id="modal-title" class="text-3xl font-bold mb-4 neon-text">Simulation Ended!</h3>
+            <p id="modal-message" class="mb-6 text-gray-300 font-mono">Message will appear here.</p>
+            
+            <button id="modal-close" onclick="closeModal()" class="btn w-full bg-gray-600 hover:bg-gray-500 text-white mt-4">
+                Close & Start New Simulation
+            </button>
+        </div>
+    </div>
+
+</div>
+
+<script>
+    const MAX_RESOURCES = 5; // Max number of units for any resource type
+    const MAX_PROCESSES = 4;
+    const RESOURCE_TYPES = ['R1', 'R2', 'R3'];
+    const MAX_CYCLES = 50;
+
+    // --- GAME STATE ---
+    let gameState = {
+        mode: 'prevention', // Default mode set
+        isDeadlocked: false,
+        isGameRunning: false,
+        turn: 0,
+        resources: {}, // {R1: 3, R2: 2, R3: 1} - Available
+        processes: [],
+    };
+
+    // --- GAME UTILITIES ---
+
+    function randomInt(min, max) {
+        return Math.floor(Math.random() * (max - min + 1)) + min;
+    }
+
+    // Deep copy for safety check simulation
+    function deepCopy(obj) {
+        return JSON.parse(JSON.stringify(obj));
+    }
+
+    /**
+     * Implements a simplified Banker's Algorithm safety check.
+     * @param {Object} currentResources - The 'Available' vector.
+     * @param {Array} currentProcesses - Array of processes with current 'allocation' and 'maxNeed'.
+     * @returns {boolean} - True if a safe sequence is found, False otherwise.
+     */
+    function isSafeState(currentResources, currentProcesses) {
+        const available = deepCopy(currentResources);
+        const processes = deepCopy(currentProcesses);
+        const numResources = RESOURCE_TYPES.length;
+        
+        let work = RESOURCE_TYPES.map(r => available[r]);
+        let finish = new Array(processes.length).fill(false);
+        let count = 0;
+
+        while (count < processes.length) {
+            let found = false;
+            
+            for (let i = 0; i < processes.length; i++) {
+                if (!finish[i] && processes[i].status !== 'Completed' && processes[i].status !== 'Finished') {
+                    const process = processes[i];
+                    
+                    // Calculate remaining need
+                    const need = RESOURCE_TYPES.map(r => process.maxNeed[r] - process.allocation[r]);
+
+                    // Check if current 'Work' can satisfy the 'Need'
+                    let canFinish = true;
+                    for (let j = 0; j < numResources; j++) {
+                        if (need[j] > work[j]) {
+                            canFinish = false;
+                            break;
+                        }
+                    }
+
+                    if (canFinish) {
+                        // Pretend to free allocated resources
+                        for (let j = 0; j < numResources; j++) {
+                            work[j] += Object.values(process.allocation)[j];
+                        }
+                        finish[i] = true;
+                        count++;
+                        found = true;
+                    }
+                }
+            }
+
+            // If no process was found in this pass that could finish, we're stuck (unsafe state)
+            if (!found) {
+                return false;
+            }
+        }
+        // If we finished all processes, it's a safe state
+        return true;
+    }
+
+    /**
+     * Logic for the Avoidance Mode (Banker's Principle).
+     * @param {Object} request - {processId: 'P1', resourceType: 'R1', amount: 1}
+     * @returns {Object} - {status: 'success' | 'wait' | 'deadlock', message: '...'}
+     */
+    function attemptAvoidanceAllocation(request) {
+        const pIndex = gameState.processes.findIndex(p => p.id === request.processId);
+        const process = gameState.processes[pIndex];
+
+        if (!process || process.status === 'Completed' || process.status === 'Finished') {
+            return { status: 'deadlock', message: 'ERROR: Attempted allocation for an invalid or completed process.' };
+        }
+
+        // 1. Check if the request is valid (within available)
+        if (request.amount > gameState.resources[request.resourceType]) {
+            process.status = 'Waiting';
+            process.waitingFor = request;
+            return { status: 'wait', message: `${request.processId} requested ${request.amount} of ${request.resourceType}, but only ${gameState.resources[request.resourceType]} is available. Placing process in WAITING state.` };
+        }
+
+        // 2. Simulate Allocation (Test State)
+        const tempResources = deepCopy(gameState.resources);
+        const tempProcesses = deepCopy(gameState.processes);
+        const tempProcess = tempProcesses[pIndex];
+
+        tempResources[request.resourceType] -= request.amount;
+        tempProcess.allocation[request.resourceType] += request.amount;
+
+        // 3. Perform Safety Check on Test State
+        if (isSafeState(tempResources, tempProcesses)) {
+            // Safe: Perform the actual allocation
+            gameState.resources[request.resourceType] -= request.amount;
+            process.allocation[request.resourceType] += request.amount;
+            
+            process.lastAction = { type: 'ALLOCATION', resource: request.resourceType, amount: request.amount, result: 'GRANTED (SAFE)' };
+            
+            // Check if process is now complete (Allocation == MaxNeed)
+            const isComplete = RESOURCE_TYPES.every(r => process.allocation[r] >= process.maxNeed[r]);
+            if (isComplete) {
+                process.status = 'Completed';
+                freeResources(process);
+                return { status: 'success', message: `${request.processId}: Allocation of ${request.amount} ${request.resourceType} is **SAFE** and GRANTED. Process is now complete and resources freed.` };
+            }
+
+            return { status: 'success', message: `${request.processId}: Allocation of ${request.amount} ${request.resourceType} is **SAFE** and GRANTED.` };
+
+        } else {
+            // Unsafe: Deny the allocation and make the process wait.
+            process.status = 'Waiting';
+            process.waitingFor = request;
+            return { status: 'wait', message: `${request.processId}: Allocation of ${request.amount} ${request.resourceType} is **UNSAFE** (leads to potential deadlock). Request DENIED. Placing process in WAITING state.` };
+        }
+    }
+    
+    /**
+     * Logic for the Prevention Mode (Simple Example: Request all resources at once).
+     * @param {Object} process - The process attempting to run.
+     * @returns {Object} - {status: 'success' | 'wait' | 'deadlock', message: '...'}
+     */
+    function attemptPreventionAllocation(process) {
+        const remainingNeed = {};
+        let allAvailable = true;
+
+        // 1. Check if all remaining needs can be met
+        for (const resourceType of RESOURCE_TYPES) {
+            const need = process.maxNeed[resourceType] - process.allocation[resourceType];
+            if (need > 0) {
+                 remainingNeed[resourceType] = need;
+                 if (need > gameState.resources[resourceType]) {
+                    allAvailable = false;
+                 }
+            }
+        }
+
+        if (Object.keys(remainingNeed).length === 0) {
+             process.status = 'Completed';
+             freeResources(process);
+             return { status: 'success', message: `${process.id}: Already completed and resources freed.` };
+        }
+
+        if (allAvailable) {
+            // Grant ALL remaining resources
+            for (const resourceType in remainingNeed) {
+                const amount = remainingNeed[resourceType];
+                gameState.resources[resourceType] -= amount;
+                process.allocation[resourceType] += amount;
+            }
+            
+            process.lastAction = { type: 'ALLOCATION (ALL)', result: 'GRANTED' };
+            process.status = 'Completed';
+            freeResources(process); // Complete immediately after full allocation
+            return { status: 'success', message: `${process.id}: ALL required resources GRANTED (Prevention: No Hold-and-Wait). Process is complete and resources freed.` };
+
+        } else {
+            // Cannot grant all resources, process must wait until all are available.
+            process.status = 'Waiting';
+            process.waitingFor = remainingNeed; // Store remaining need as waitingFor
+            process.lastAction = { type: 'WAIT (ALL)', result: 'BLOCKED' };
+            return { status: 'wait', message: `${process.id}: Cannot allocate ALL remaining resources (Prevention Rule). Placing process in WAITING state.` };
+        }
+    }
+
+
+    /**
+     * Frees resources held by a completed process.
+     * @param {Object} process - The process that finished.
+     */
+    function freeResources(process) {
+        let freedCount = 0;
+        RESOURCE_TYPES.forEach(r => {
+            if (process.allocation[r] > 0) {
+                gameState.resources[r] += process.allocation[r];
+                process.allocation[r] = 0;
+                freedCount++;
+            }
+        });
+        if (freedCount > 0) {
+             process.status = 'Finished';
+        }
+    }
+
+
+    // --- GAME SETUP & FLOW ---
+
+    function initializeGame(mode) {
+        gameState.mode = mode || gameState.mode || 'prevention'; // Set mode
+        gameState.isDeadlocked = false;
+        gameState.isGameRunning = true;
+        gameState.turn = 0;
+        
+        // 1. Initialize Available Resources
+        gameState.resources = {};
+        RESOURCE_TYPES.forEach(r => {
+            gameState.resources[r] = randomInt(3, MAX_RESOURCES); 
+        });
+
+        // 2. Initialize Processes
+        gameState.processes = [];
+        for (let i = 1; i <= MAX_PROCESSES; i++) {
+            const process = {
+                id: `P${i}`,
+                status: 'Ready',
+                allocation: {},
+                maxNeed: {},
+                waitingFor: null,
+                lastAction: { type: 'None', result: '' }
+            };
+
+            // Calculate Max Need for each resource
+            RESOURCE_TYPES.forEach(r => {
+                process.maxNeed[r] = randomInt(1, MAX_RESOURCES - 1);
+                process.allocation[r] = 0;
+            });
+            
+            // Randomly pre-allocate a tiny amount to set up dynamic state
+            const rType = RESOURCE_TYPES[randomInt(0, RESOURCE_TYPES.length - 1)];
+            const preAmount = randomInt(0, Math.min(1, process.maxNeed[rType]));
+
+            if (preAmount > 0 && gameState.resources[rType] >= preAmount) {
+                 process.allocation[rType] = preAmount;
+                 gameState.resources[rType] -= preAmount;
+            }
+
+            gameState.processes.push(process);
+        }
+
+        renderGame();
+        document.getElementById('step-button').disabled = false;
+        
+        // Set mode specific info
+        let modeMessage = "";
+        let modeRule = "";
+        
+        if (gameState.mode === 'prevention') {
+            modeMessage = "DEADLOCK PREVENTION MODE (Hold and Wait Break)";
+            modeRule = "RULE: Processes MUST request ALL required resources at once. If not all available, the process waits.";
+        } else {
+            modeMessage = "DEADLOCK AVOIDANCE MODE (Banker's Principle)";
+            modeRule = "RULE: The OS (you) will only grant a single resource request if the resulting state is a **SAFE STATE** (a sequence exists).";
+        }
+        
+        document.getElementById('game-status').textContent = `STATUS: ${modeMessage}`;
+        document.getElementById('mode-info').innerHTML = `<span class="neon-text font-bold">MODE RULE:</span> ${modeRule}`;
+        
+        // Highlight active button
+        document.getElementById('btn-prevention').classList.toggle('ring-4', gameState.mode === 'prevention');
+        document.getElementById('btn-avoidance').classList.toggle('ring-4', gameState.mode === 'avoidance');
+    }
+
+    function switchMode(newMode) {
+        if (newMode === gameState.mode) {
+            document.getElementById('game-status').textContent = `STATUS: Already in ${newMode.toUpperCase()} Mode.`;
+            return;
+        }
+        
+        gameState.mode = newMode;
+        // Re-initialize the game state completely when switching modes
+        initializeGame(newMode);
+        document.getElementById('game-status').textContent = `STATUS: Mode switched to ${newMode.toUpperCase()}. New simulation started.`;
+        
+        // Ensure the game can be played again after a mode switch
+        gameState.isDeadlocked = false;
+        gameState.isGameRunning = true;
+        
+        closeModal();
+    }
+
+
+    function gameLoop() {
+        if (gameState.isDeadlocked || !gameState.isGameRunning) return;
+
+        gameState.turn++;
+        document.getElementById('turn-counter').textContent = `Turn: ${gameState.turn}`;
+        
+        const selector = document.getElementById('process-selector');
+        const selectedProcessId = selector.value;
+        
+        let result = null;
+        let processToRun = null;
+        let actionTaken = false;
+
+        // 1. Check for processes waiting (can they now proceed?)
+        const nonFinishedProcesses = gameState.processes.filter(p => p.status !== 'Finished' && p.status !== 'Completed');
+        
+        for(const p of nonFinishedProcesses) {
+            if (p.status === 'Waiting') {
+                if (gameState.mode === 'avoidance') {
+                    // Try to re-allocate the specific waiting request
+                    result = attemptAvoidanceAllocation(p.waitingFor);
+                } else if (gameState.mode === 'prevention') {
+                    // Try to re-allocate the full remaining need
+                    result = attemptPreventionAllocation(p);
+                }
+                
+                if (result.status === 'success') {
+                    p.status = 'Ready'; 
+                    p.waitingFor = null;
+                    actionTaken = true;
+                    break; 
+                }
+            }
+        }
+        
+        // 2. Run the selected/next process action if no waiting process succeeded
+        if (!actionTaken) {
+            if (selectedProcessId) {
+                processToRun = gameState.processes.find(p => p.id === selectedProcessId);
+            } else {
+                // Auto-select first 'Ready' process
+                processToRun = gameState.processes.find(p => p.status === 'Ready');
+            }
+
+            if (!processToRun) {
+                result = { status: 'none', message: 'No READY processes to run. Check if all processes are waiting or finished.' };
+            } else if (processToRun.status !== 'Ready') {
+                result = { status: 'none', message: `${processToRun.id} is ${processToRun.status}. Run a READY process.` };
+            } else {
+                if (gameState.mode === 'avoidance') {
+                    // Avoidance: request one unit of a needed resource
+                    const neededResources = RESOURCE_TYPES.filter(r => processToRun.allocation[r] < processToRun.maxNeed[r]);
+                    
+                    if (neededResources.length === 0) {
+                        processToRun.status = 'Completed'; 
+                        freeResources(processToRun);
+                        result = { status: 'success', message: `${processToRun.id} finished and freed resources.` };
+                    } else {
+                        const rType = neededResources[randomInt(0, neededResources.length - 1)];
+                        const request = { processId: processToRun.id, resourceType: rType, amount: 1 };
+                        
+                        processToRun.lastAction = { type: 'REQUEST', resource: rType, amount: 1 };
+                        
+                        result = attemptAvoidanceAllocation(request);
+                    }
+                } else if (gameState.mode === 'prevention') {
+                    // Prevention: attempts to acquire all remaining resources
+                    result = attemptPreventionAllocation(processToRun);
+                }
+            }
+        }
+        
+        // 3. Post-action checks
+        if (result && result.status !== 'none') {
+            const statusClass = result.status === 'success' ? 'neon-text' : result.status === 'wait' ? 'warn-text' : 'error-text';
+            document.getElementById('game-status').innerHTML = `STATUS: <span class="${statusClass}">${result.message}</span>`;
+        }
+
+        checkDeadlock();
+        checkWinCondition();
+        renderGame();
+    }
+
+    // --- END GAME CONDITIONS ---
+
+    function checkDeadlock() {
+        // Find processes that are not finished
+        const runningProcesses = gameState.processes.filter(p => p.status !== 'Finished' && p.status !== 'Completed');
+        const waitingProcesses = runningProcesses.filter(p => p.status === 'Waiting');
+        
+        if (gameState.turn >= MAX_CYCLES && runningProcesses.length > 0) {
+             gameState.isDeadlocked = true;
+             document.getElementById('game-status').textContent = `STATUS: MAX CYCLES REACHED! Indefinite waiting detected.`;
+             showModal('SIMULATION ENDED (MAX CYCLES)', `The system ran for ${MAX_CYCLES} turns without completing all processes. This implies an indefinite wait or poor resource provisioning in this mode.`, 'error');
+             return;
+        }
+
+        // Deadlock check: If all non-finished processes are WAITING (true block)
+        if (runningProcesses.length > 0 && runningProcesses.length === waitingProcesses.length) {
+            gameState.isDeadlocked = true;
+            document.getElementById('game-status').textContent = `STATUS: DEADLOCK DETECTED!`;
+            document.getElementById('game-status').classList.remove('neon-text');
+            document.getElementById('game-status').classList.add('error-text');
+            
+            showModal('DEADLOCK FAILURE!', 'All processes are waiting for resources held by other waiting processes. A complete block has occurred! Game Over.', 'error');
+        }
+    }
+
+    function checkWinCondition() {
+        const finishedProcesses = gameState.processes.filter(p => p.status === 'Finished').length;
+        const totalProcesses = gameState.processes.length;
+        
+        if (finishedProcesses === totalProcesses && !gameState.isDeadlocked) {
+            gameState.isGameRunning = false;
+            document.getElementById('game-status').textContent = `STATUS: SUCCESS! All processes completed in ${gameState.turn} turns.`;
+            document.getElementById('game-status').classList.add('neon-text');
+            showModal('SIMULATION SUCCESS!', `Congratulations, Scheduler! You successfully managed all ${totalProcesses} processes in ${gameState.turn} turns without causing a deadlock in ${gameState.mode.toUpperCase()} mode.`, 'success');
+        }
+        
+        if (!gameState.isGameRunning || gameState.isDeadlocked) {
+             document.getElementById('step-button').disabled = true;
+        }
+    }
+
+
+    // --- UI RENDERING ---
+
+    function renderGame() {
+        renderResources();
+        renderProcesses();
+        updateProcessSelector();
+    }
+
+    function renderResources() {
+        const display = document.getElementById('resource-display');
+        display.innerHTML = '';
+        
+        RESOURCE_TYPES.forEach(r => {
+            const available = gameState.resources[r];
+            const allocated = gameState.processes.reduce((sum, p) => sum + p.allocation[r], 0);
+            const total = available + allocated;
+
+            display.innerHTML += `
+                <div class="flex justify-between items-center p-3 resource-chip bg-gray-700">
+                    <span class="font-bold text-lg text-yellow-400">${r} (Total: ${total})</span>
+                    <div class="text-right">
+                        <span class="block text-sm text-gray-400">ALLOCATED: <span class="text-blue-400">${allocated}</span></span>
+                        <span class="block text-lg font-bold ${available > 0 ? 'neon-text' : 'error-text'}">AVAILABLE: ${available}</span>
+                    </div>
+                </div>
+            `;
+        });
+    }
+
+    function renderProcesses() {
+        const list = document.getElementById('process-list');
+        list.innerHTML = '';
+
+        gameState.processes.forEach(p => {
+            const isFinished = p.status === 'Finished' || p.status === 'Completed';
+            const statusColor = p.status === 'Ready' ? 'border-green-500' : 
+                                p.status === 'Waiting' ? 'border-yellow-500 bg-yellow-900/30' : 
+                                isFinished ? 'border-gray-500 bg-gray-900/50' : 
+                                'border-blue-500';
+
+            const needItem = (r, value, isRemaining) => {
+                const color = isFinished ? 'text-gray-500' : 
+                              isRemaining && value > 0 ? 'text-red-400' :
+                              !isRemaining ? 'text-green-400' : 'text-blue-400';
+                return `<span class="text-sm">${r}: <span class="${color} font-bold">${value}</span></span>`;
+            };
+
+            const maxNeedHtml = RESOURCE_TYPES.map(r => needItem(r, p.maxNeed[r], false)).join(' / ');
+            const allocationHtml = RESOURCE_TYPES.map(r => needItem(r, p.allocation[r], false)).join(' / ');
+            const remainingNeedHtml = RESOURCE_TYPES.map(r => needItem(r, Math.max(0, p.maxNeed[r] - p.allocation[r]), true)).join(' / ');
+            
+            const waitingForHtml = p.waitingFor ? `
+                <p class="text-xs text-red-400 mt-2 font-bold">
+                    WAITING FOR: ${RESOURCE_TYPES.map(r => p.waitingFor[r] ? `${p.waitingFor[r]} ${r}` : '').filter(Boolean).join(', ')}
+                </p>
+            ` : '';
+            
+            const lastActionHtml = p.lastAction.type !== 'None' ? `
+                <p class="text-xs text-gray-400 mt-2">
+                    <span class="font-bold">${p.lastAction.type}:</span> ${p.lastAction.result}
+                </p>
+            ` : '';
+
+            list.innerHTML += `
+                <div class="p-4 process-card border ${statusColor} rounded-lg bg-gray-800">
+                    <h3 class="text-xl font-bold ${isFinished ? 'text-gray-500' : 'text-white'}">${p.id} <span class="float-right text-sm font-normal text-gray-400">Status: ${p.status}</span></h3>
+                    <div class="mt-2 text-sm space-y-1 font-mono">
+                        <p>MAX NEED: ${maxNeedHtml}</p>
+                        <p>ALLOCATED: ${allocationHtml}</p>
+                        <p>REMAINING NEED: ${remainingNeedHtml}</p>
+                        ${waitingForHtml}
+                        ${lastActionHtml}
+                    </div>
+                </div>
+            `;
+        });
+    }
+    
+    function updateProcessSelector() {
+        const selector = document.getElementById('process-selector');
+        const runningProcesses = gameState.processes.filter(p => p.status === 'Ready');
+        
+        let html = '<option value="">Select Ready Process (Optional)</option>';
+        runningProcesses.forEach(p => {
+            html += `<option value="${p.id}">${p.id} (Ready)</option>`;
+        });
+        
+        selector.innerHTML = html;
+        
+        // Update button text to reflect what will happen next
+        const stepButton = document.getElementById('step-button');
+        if (gameState.mode === 'avoidance') {
+             stepButton.textContent = runningProcesses.length > 0 ? 'PROCESS NEXT STEP (Request 1 Resource)' : 'CHECK WAITING PROCESSES';
+        } else if (gameState.mode === 'prevention') {
+             stepButton.textContent = runningProcesses.length > 0 ? 'PROCESS NEXT STEP (Request ALL Resources)' : 'CHECK WAITING PROCESSES';
+        }
+        
+    }
+
+
+    // --- MODAL CONTROL (Used only for Game End) ---
+
+    function showModal(title, message, type) {
+        document.getElementById('modal-title').textContent = title;
+        document.getElementById('modal-message').textContent = message;
+        
+        const titleElement = document.getElementById('modal-title');
+        titleElement.classList.remove('neon-text', 'warn-text', 'error-text');
+        
+        if (type === 'success') {
+            titleElement.classList.add('neon-text');
+        } else if (type === 'error') {
+            titleElement.classList.add('error-text');
+        } else {
+            titleElement.classList.add('neon-text');
+        }
+
+        document.getElementById('game-modal').classList.remove('hidden');
+        
+        gameState.isGameRunning = false;
+        document.getElementById('step-button').disabled = true;
+    }
+
+    function closeModal() {
+        document.getElementById('game-modal').classList.add('hidden');
+        // Restart the game using the current mode when the modal is closed after game end
+        initializeGame(gameState.mode);
+    }
+
+
+    // --- INITIALIZATION ---
+
+    window.onload = function() {
+        // Initial setup
+        document.getElementById('step-button').addEventListener('click', gameLoop);
+        
+        // Start the game immediately in a default mode (Prevention)
+        initializeGame('prevention');
+    };
+
+</script>
+
+</body>
+</html>
